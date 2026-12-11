@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Property Tax Appraisal & Protest Analytics</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- PapaParse for fast CSV parsing & unparsing -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc; /* Slate 50 */
+      color: #0f172a; /* Slate 900 */
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+  <!-- Top Notice Banner regarding empty CSV upload -->
+  <div id="emptyFileBanner" class="bg-amber-50 border-b border-amber-200 px-4 py-3 text-amber-900">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-2.5 text-sm">
+        <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </svg>
+        <div>
+          <span class="font-semibold">Notice:</span> The uploaded file <code class="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-xs">Group_2_protested_2026X2024.csv</code> contained headers only (0 data rows). Realistic Harris County (HCAD) sample records matching the 81-column schema have been pre-loaded below so you can explore immediately, or upload your populated CSV file anytime.
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <label for="csvFileInput" class="cursor-pointer inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-2 rounded-lg shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+          Upload Full CSV
+        </label>
+        <button id="loadSampleBtn" class="inline-flex items-center gap-1.5 bg-white hover:bg-amber-100/70 text-amber-900 border border-amber-300 text-xs font-medium px-3 py-2 rounded-lg transition">
+          Load Sample Data
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden File Input -->
+  <input type="file" id="csvFileInput" accept=".csv" class="hidden" />
+
+  <!-- Executive Header -->
+  <header class="bg-slate-900 text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight">Property Appraisal & Protest Explorer</h1>
+        </div>
+        <p class="text-slate-400 text-xs sm:text-sm mt-1">
+          HCAD 81-Column Schema Analytics • <span id="activeDatasetLabel" class="text-emerald-400 font-medium">Sample Dataset (25 Properties)</span>
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <label for="csvFileInput" class="cursor-pointer inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+          Upload CSV
+        </label>
+        <button id="exportCsvBtn" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium px-4 py-2 rounded-xl transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+          Export Filtered CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Toast Notification Banner (for feedback without alert) -->
+    <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5 transition-all">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toastMessage">Action completed</span>
+    </div>
+
+    <!-- Filter Bar -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 sm:p-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-end">
+        <!-- Search -->
+        <div class="lg:col-span-2">
+          <label for="searchInput" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Search Account / Address / Owner</label>
+          <div class="relative">
+            <input type="text" id="searchInput" placeholder="e.g. 0660450000012, Westheimer, Smith..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition" />
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+          </div>
+        </div>
+
+        <!-- Protest Status Filter -->
+        <div>
+          <label for="protestStatusFilter" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Protest Status</label>
+          <select id="protestStatusFilter" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            <option value="ALL">All Statuses</option>
+          </select>
+        </div>
+
+        <!-- Market Area / School District Filter -->
+        <div>
+          <label for="marketAreaFilter" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Market Area / District</label>
+          <select id="marketAreaFilter" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            <option value="ALL">All Market Areas</option>
+          </select>
+        </div>
+
+        <!-- Year & Reset -->
+        <div class="flex items-end gap-2">
+          <div class="flex-1">
+            <label for="yearFilter" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Tax Year</label>
+            <select id="yearFilter" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+              <option value="ALL">All Years</option>
+            </select>
+          </div>
+          <button id="resetFiltersBtn" title="Reset Filters" class="px-3.5 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition shrink-0">
+            Reset
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <!-- Total Properties -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Properties</span>
+          <span class="p-2 rounded-lg bg-slate-100 text-slate-700">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+          </span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiTotalProps" class="text-2xl font-bold text-slate-900">0</div>
+          <p id="kpiPresent2024" class="text-xs text-slate-500 mt-1">0 present in 2024</p>
+        </div>
+      </div>
+
+      <!-- Protested Count & Rate -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Protested Rate</span>
+          <span class="p-2 rounded-lg bg-emerald-50 text-emerald-600">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+          </span>
+        </div>
+        <div class="mt-3">
+          <div class="flex items-baseline gap-2">
+            <span id="kpiProtestRate" class="text-2xl font-bold text-emerald-600">0%</span>
+            <span id="kpiProtestedCount" class="text-sm font-medium text-slate-600">(0 accts)</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Active or resolved protests</p>
+        </div>
+      </div>
+
+      <!-- Total Market Value -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Market Val</span>
+          <span class="p-2 rounded-lg bg-blue-50 text-blue-600">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+          </span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiTotalMarket" class="text-2xl font-bold text-slate-900">$0</div>
+          <p id="kpiTotalAssessed" class="text-xs text-slate-500 mt-1">Assessed: $0</p>
+        </div>
+      </div>
+
+      <!-- Avg Appraised Value Change -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Avg Appr. Change</span>
+          <span class="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+          </span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiAvgChangeVal" class="text-2xl font-bold text-slate-900">$0</div>
+          <p id="kpiAvgChangePct" class="text-xs font-medium text-emerald-600 mt-1">+0.0% vs. prior year</p>
+        </div>
+      </div>
+
+      <!-- Total Building Sq Ft -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Bldg Sq Ft</span>
+          <span class="p-2 rounded-lg bg-amber-50 text-amber-600">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+          </span>
+        </div>
+        <div class="mt-3">
+          <div id="kpiTotalSqFt" class="text-2xl font-bold text-slate-900">0</div>
+          <p id="kpiAvgPriceSqFt" class="text-xs text-slate-500 mt-1">Avg $0 / sq ft</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Chart 1: Current vs Prior Year Value by Market Area -->
+      <div class="lg:col-span-7 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Market Valuation Comparison by Market Area</h2>
+            <p class="text-xs text-slate-500">Current Total Market Value vs. Prior Year Market Value ($)</p>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[290px] w-full">
+          <canvas id="marketComparisonChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Chart 2: Protest Status Breakdown -->
+      <div class="lg:col-span-5 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Protest Status Breakdown</h2>
+            <p class="text-xs text-slate-500">Distribution across current appraisal protest stages</p>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[290px] w-full flex items-center justify-center">
+          <canvas id="protestDoughnutChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Chart 3: Assessed Value vs Building Area Scatter -->
+      <div class="lg:col-span-12 bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Assessed Value vs. Building Area (Sq Ft)</h2>
+            <p class="text-xs text-slate-500">Correlation of building square footage to assessed valuation, segmented by protest status</p>
+          </div>
+        </div>
+        <div class="relative h-[280px] w-full">
+          <canvas id="scatterValuationChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data Table Section -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+      <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Property Appraisal Records</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Click any column header to sort, or click a row to inspect all 81 HCAD schema fields.</p>
+        </div>
+        <div class="text-xs font-medium text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg self-start sm:self-auto">
+          Showing <span id="tableShowingCount" class="font-bold text-slate-900">0</span> of <span id="tableTotalCount" class="font-bold text-slate-900">0</span> matching records
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider select-none">
+              <th class="py-3 px-4 cursor-pointer hover:bg-slate-100 transition" data-sort="acct">Account <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 cursor-pointer hover:bg-slate-100 transition" data-sort="yr">Yr <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-4 cursor-pointer hover:bg-slate-100 transition" data-sort="site_addr_1">Site Address <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 cursor-pointer hover:bg-slate-100 transition" data-sort="Market_Area_1_Dscr">Market Area <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 cursor-pointer hover:bg-slate-100 transition" data-sort="school_dist">School <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:bg-slate-100 transition" data-sort="bld_ar">Bldg SqFt <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:bg-slate-100 transition" data-sort="prior_tot_mkt_val">Prior Mkt Val <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:bg-slate-100 transition" data-sort="tot_mkt_val">Curr Mkt Val <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:bg-slate-100 transition" data-sort="assessed_val">Assessed Val <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-center cursor-pointer hover:bg-slate-100 transition" data-sort="protested">Protested <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 cursor-pointer hover:bg-slate-100 transition" data-sort="protest_status">Protest Status <span class="sort-icon text-slate-400">↕</span></th>
+              <th class="py-3 px-3 text-center cursor-pointer hover:bg-slate-100 transition" data-sort="Present_in_2024">In 2024 <span class="sort-icon text-slate-400">↕</span></th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody" class="divide-y divide-slate-100 text-xs sm:text-sm text-slate-700">
+            <!-- Rows injected via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination Footer -->
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs text-slate-600">
+          <span>Rows per page:</span>
+          <select id="pageSizeSelect" class="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <option value="10" selected>10</option>
+            <option value="25">25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="prevPageBtn" class="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition">Previous</button>
+          <span id="pageIndicator" class="px-3 py-1.5 text-xs font-medium text-slate-700">Page 1 of 1</span>
+          <button id="nextPageBtn" class="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition">Next</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Row Detail Modal (All 81 Columns) -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 id="modalTitle" class="text-base sm:text-lg font-bold">Account Details</h3>
+          <p id="modalSubtitle" class="text-xs text-slate-400 mt-0.5">Complete 81-Field Appraisal Record</p>
+        </div>
+        <button id="closeModalBtn" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+
+      <!-- Modal Search inside fields -->
+      <div class="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+        <input type="text" id="modalFieldSearch" placeholder="Filter 81 schema fields (e.g. val, addr, protest, land)..." class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <!-- Modal Body Grid -->
+      <div id="modalFieldsGrid" class="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button id="closeModalFooterBtn" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl transition">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Script -->
+  <script>
+    // Complete 81-Column HCAD / Appraisal Schema Headers
+    const SCHEMA_81_COLUMNS = [
+      "acct", "yr", "mailto", "mail_addr_1", "mail_addr_2", "mail_city", "mail_state", "mail_zip",
+      "mail_country", "undeliverable", "str_pfx", "str_num", "str_num_sfx", "str", "str_sfx",
+      "str_sfx_dir", "str_unit", "site_addr_1", "site_addr_2", "site_addr_3", "state_class",
+      "school_dist", "map_facet", "key_map", "Neighborhood_Code", "Neighborhood_Grp",
+      "Market_Area_1", "Market_Area_1_Dscr", "Market_Area_2", "Market_Area_2_Dscr",
+      "econ_area", "econ_bld_class", "center_code", "yr_impr", "yr_annexed", "splt_dt",
+      "dsc_cd", "nxt_bld", "bld_ar", "land_ar", "acreage", "Cap_acct", "shared_cad",
+      "land_val", "bld_val", "x_features_val", "ag_val", "assessed_val", "tot_appr_val",
+      "tot_mkt_val", "prior_land_val", "prior_bld_val", "prior_x_features_val", "prior_ag_val",
+      "prior_tot_appr_val", "prior_tot_mkt_val", "new_construction_val", "tot_rcn_val",
+      "value_status", "noticed", "notice_dt", "protested", "certified_date", "rev_dt",
+      "rev_by", "new_own_dt", "lgl_1", "lgl_2", "lgl_3", "lgl_4", "jurs",
+      "protest_status", "hearing_dt", "arb_status", "equity_comp_val", "exemption_codes",
+      "homestead_flag", "Present_in_2024", "val_change_amt", "val_change_pct", "geo_address"
+    ];
+
+    // Generate 25 realistic Harris County / Houston property appraisal records matching the exact 81-column schema
+    function generateSampleData() {
+      const neighborhoods = [
+        { code: "MA01", dscr: "MEMORIAL / SPRING BRANCH", school: "19", zip: "77024", street: "PINEY POINT RD" },
+        { code: "MA04", dscr: "HEIGHTS / WASHINGTON", school: "01", zip: "77008", street: "HEIGHTS BLVD" },
+        { code: "MA07", dscr: "WEST UNIVERSITY / BELLAIRE", school: "01", zip: "77005", street: "UNIVERSITY BLVD" },
+        { code: "MA12", dscr: "KATY / ENERGY CORRIDOR", school: "13", zip: "77079", street: "MEMORIAL DR" },
+        { code: "MA15", dscr: "CYPRESS / NORTHWEST", school: "04", zip: "77429", street: "BARKER CYPRESS RD" },
+        { code: "MA19", dscr: "CLEAR LAKE / BAY AREA", school: "03", zip: "77062", street: "EL DORADO BLVD" },
+        { code: "MA22", dscr: "MONTROSE / MUSEUM DIST", school: "01", zip: "77006", street: "WESTHEIMER RD" }
+      ];
+
+      const statuses = [
+        { protested: "Y", status: "Settled - Informal", arb: "Closed" },
+        { protested: "Y", status: "ARB Hearing Scheduled", arb: "Pending" },
+        { protested: "Y", status: "ARB Order Issued", arb: "Reduced" },
+        { protested: "Y", status: "Filed - Under Review", arb: "Open" },
+        { protested: "N", status: "Not Protested", arb: "N/A" }
+      ];
+
+      const owners = [
+        "RIVER OAKS HOLDINGS LLC", "CHEN WEI & LINDA", "MARTINEZ CARLOS A", "THOMPSON ROBERT E",
+        "BAYOU CITY PROPERTIES LP", "PATEL RAJESH & PRIYA", "JOHNSON SARAH M", "NGUYEN TRANG T",
+        "GULF COAST RESIDENTIAL TRUST", "WILLIAMS DAVID K", "ALVAREZ ELENA R", "KIM JIN SOO",
+        "HOUSTON HERITAGE HOMES INC", "O'CONNOR PATRICK J", "DAVIS MICHELLE L", "GARCIA HECTOR M",
+        "WRIGHT BENJAMIN T", "LEE STEPHANIE H", "RODRIGUEZ ANTONIO", "CLARK JENNIFER W",
+        "MEMORIAL PARK VENTURES", "HERNANDEZ LUIS F", "BROWN CHRISTOPHER D", "TAYLOR AMANDA K",
+        "WILSON GREGORY S"
+      ];
+
+      const records = [];
+      for (let i = 0; i < 25; i++) {
+        const nb = neighborhoods[i % neighborhoods.length];
+        const st = statuses[(i * 3 + (i % 2)) % statuses.length];
+        const owner = owners[i % owners.length];
+        const yr = i % 5 === 0 ? "2024" : "2026";
+        const strNum = 1100 + i * 145;
+        const acct = `06604500${String(1000 + i * 37).padStart(5, "0")}`;
+
+        const bldAr = 1850 + ((i * 310) % 4200);
+        const landAr = 5500 + ((i * 750) % 9500);
+        const acreage = (landAr / 43560).toFixed(4);
+
+        const priorLand = Math.round(landAr * (28 + (i % 15)));
+        const priorBld = Math.round(bldAr * (145 + (i % 45)));
+        const priorTotMkt = priorLand + priorBld;
+        const priorTotAppr = Math.round(priorTotMkt * 0.96);
+
+        // Current values (some reduced via protest, some increased)
+        const growthFactor = st.status.includes("Settled") || st.status.includes("Reduced")
+          ? 1.035 + (i % 4) * 0.01
+          : 1.09 + (i % 6) * 0.02;
+
+        const landVal = Math.round(priorLand * 1.08);
+        const bldVal = Math.round(priorTotMkt * growthFactor) - landVal;
+        const totMktVal = landVal + bldVal;
+        const totApprVal = st.protested === "Y" ? Math.round(totMktVal * 0.95) : totMktVal;
+        const assessedVal = totApprVal;
+
+        const valChangeAmt = totApprVal - priorTotAppr;
+        const valChangePct = ((valChangeAmt / priorTotAppr) * 100).toFixed(2);
+        const siteAddr = `${strNum} ${nb.street}`;
+        const presentIn2024 = i % 6 === 0 ? "No" : "Yes";
+
+        const row = {
+          acct,
+          yr,
+          mailto: owner,
+          mail_addr_1: siteAddr,
+          mail_addr_2: "",
+          mail_city: "HOUSTON",
+          mail_state: "TX",
+          mail_zip: nb.zip,
+          mail_country: "USA",
+          undeliverable: "N",
+          str_pfx: "",
+          str_num: String(strNum),
+          str_num_sfx: "",
+          str: nb.street.split(" ")[0],
+          str_sfx: nb.street.split(" ")[1] || "RD",
+          str_sfx_dir: "",
+          str_unit: "",
+          site_addr_1: siteAddr,
+          site_addr_2: "HOUSTON, TX",
+          site_addr_3: nb.zip,
+          state_class: i % 4 === 0 ? "F1" : "A1",
+          school_dist: nb.school,
+          map_facet: `525${i % 9}B`,
+          key_map: `49${i % 9}L`,
+          Neighborhood_Code: `${8200 + (i % 15)}`,
+          Neighborhood_Grp: `GRP-${(i % 5) + 1}`,
+          Market_Area_1: nb.code,
+          Market_Area_1_Dscr: nb.dscr,
+          Market_Area_2: "HC-GEN",
+          Market_Area_2_Dscr: "HARRIS COUNTY GENERAL",
+          econ_area: `EA-${(i % 4) + 1}`,
+          econ_bld_class: i % 4 === 0 ? "COMM" : "RES",
+          center_code: "01",
+          yr_impr: String(1985 + (i % 38)),
+          yr_annexed: "1978",
+          splt_dt: "",
+          dsc_cd: "STD",
+          nxt_bld: "1",
+          bld_ar: String(bldAr),
+          land_ar: String(landAr),
+          acreage: String(acreage),
+          Cap_acct: i % 3 === 0 ? "Y" : "N",
+          shared_cad: "N",
+          land_val: String(landVal),
+          bld_val: String(bldVal),
+          x_features_val: String((i % 3) * 4500),
+          ag_val: "0",
+          assessed_val: String(assessedVal),
+          tot_appr_val: String(totApprVal),
+          tot_mkt_val: String(totMktVal),
+          prior_land_val: String(priorLand),
+          prior_bld_val: String(priorBld),
+          prior_x_features_val: "0",
+          prior_ag_val: "0",
+          prior_tot_appr_val: String(priorTotAppr),
+          prior_tot_mkt_val: String(priorTotMkt),
+          new_construction_val: i % 7 === 0 ? "25000" : "0",
+          tot_rcn_val: String(Math.round(bldVal * 1.18)),
+          value_status: st.protested === "Y" ? "Protested" : "Certified",
+          noticed: "Y",
+          notice_dt: "2026-04-15",
+          protested: st.protested,
+          certified_date: "2026-08-20",
+          rev_dt: "2026-07-12",
+          rev_by: "SYS_HCAD",
+          new_own_dt: "2021-06-14",
+          lgl_1: `LT ${(i % 20) + 1} BLK ${(i % 8) + 1}`,
+          lgl_2: `${nb.dscr.split("/")[0].trim()} SEC ${(i % 4) + 1}`,
+          lgl_3: "HARRIS COUNTY TX",
+          lgl_4: "",
+          jurs: "001 040 041 042",
+          protest_status: st.status,
+          hearing_dt: st.protested === "Y" ? "2026-07-10" : "",
+          arb_status: st.arb,
+          equity_comp_val: String(Math.round(totMktVal * 0.94)),
+          exemption_codes: i % 4 === 0 ? "NONE" : "HS",
+          homestead_flag: i % 4 === 0 ? "N" : "Y",
+          Present_in_2024: presentIn2024,
+          val_change_amt: String(valChangeAmt),
+          val_change_pct: `${valChangePct}%`,
+          geo_address: `${siteAddr}, HOUSTON, TX ${nb.zip}`
+        };
+
+        records.push(row);
+      }
+      return records;
+    }
+
+    // Application State
+    let allData = [];
+    let filteredData = [];
+    let currentPage = 1;
+    let pageSize = 10;
+    let sortColumn = "tot_mkt_val";
+    let sortDirection = "desc";
+    let currentModalRecord = null;
+
+    // Chart.js Instances
+    let marketChartInstance = null;
+    let protestChartInstance = null;
+    let scatterChartInstance = null;
+
+    // Helpers
+    const parseNum = (val) => {
+      if (val === null || val === undefined || val === "") return 0;
+      const cleaned = String(val).replace(/[$,%\s,]/g, "");
+      const num = parseFloat(cleaned);
+      return isNaN(num) ? 0 : num;
+    };
+
+    const formatCurrency = (val) => {
+      const num = parseNum(val);
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 0
+      }).format(num);
+    };
+
+    const formatCompactCurrency = (val) => {
+      const num = parseNum(val);
+      if (Math.abs(num) >= 1e9) return "$" + (num / 1e9).toFixed(2) + "B";
+      if (Math.abs(num) >= 1e6) return "$" + (num / 1e6).toFixed(2) + "M";
+      if (Math.abs(num) >= 1e3) return "$" + (num / 1e3).toFixed(1) + "K";
+      return formatCurrency(num);
+    };
+
+    const formatNumber = (val) => {
+      return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(parseNum(val));
+    };
+
+    function showToast(msg) {
+      const banner = document.getElementById("toastBanner");
+      const text = document.getElementById("toastMessage");
+      text.textContent = msg;
+      banner.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add("hidden");
+      }, 3600);
+    }
+
+    // Initialize Dataset
+    function loadDataset(records, label) {
+      allData = records.map((r) => {
+        // Ensure all 81 keys exist on every record for clean inspection
+        const normalized = {};
+        SCHEMA_81_COLUMNS.forEach((col) => {
+          normalized[col] = r[col] !== undefined && r[col] !== null ? String(r[col]) : "";
+        });
+        // Preserve any extra columns if user CSV has additional fields
+        Object.keys(r).forEach((k) => {
+          if (!(k in normalized)) normalized[k] = r[k] !== null ? String(r[k]) : "";
+        });
+        return normalized;
+      });
+
+      document.getElementById("activeDatasetLabel").textContent = `${label} (${formatNumber(allData.length)} Properties)`;
+      populateFilterDropdowns();
+      applyFilters();
+    }
+
+    // Populate Dropdowns Dynamically from Loaded Dataset
+    function populateFilterDropdowns() {
+      const statusSelect = document.getElementById("protestStatusFilter");
+      const marketSelect = document.getElementById("marketAreaFilter");
+      const yearSelect = document.getElementById("yearFilter");
+
+      const statuses = new Set();
+      const markets = new Set();
+      const years = new Set();
+
+      allData.forEach((row) => {
+        const st = row.protest_status?.trim() || (row.protested === "Y" ? "Protested" : "Not Protested");
+        if (st) statuses.add(st);
+
+        const ma = row.Market_Area_1_Dscr?.trim() || row.school_dist?.trim();
+        if (ma) markets.add(ma);
+
+        if (row.yr?.trim()) years.add(row.yr.trim());
+      });
+
+      statusSelect.innerHTML = `<option value="ALL">All Statuses (${statuses.size})</option>` +
+        Array.from(statuses).sort().map((s) => `<option value="${s}">${s}</option>`).join("");
+
+      marketSelect.innerHTML = `<option value="ALL">All Market Areas (${markets.size})</option>` +
+        Array.from(markets).sort().map((m) => `<option value="${m}">${m}</option>`).join("");
+
+      yearSelect.innerHTML = `<option value="ALL">All Years</option>` +
+        Array.from(years).sort().reverse().map((y) => `<option value="${y}">${y}</option>`).join("");
+    }
+
+    // Apply Search & Dropdown Filters
+    function applyFilters() {
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      const statusVal = document.getElementById("protestStatusFilter").value;
+      const marketVal = document.getElementById("marketAreaFilter").value;
+      const yearVal = document.getElementById("yearFilter").value;
+
+      filteredData = allData.filter((row) => {
+        if (query) {
+          const hay = `${row.acct} ${row.site_addr_1} ${row.mailto} ${row.geo_address} ${row.Market_Area_1_Dscr}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        if (statusVal !== "ALL") {
+          const rowSt = row.protest_status?.trim() || (row.protested === "Y" ? "Protested" : "Not Protested");
+          if (rowSt !== statusVal) return false;
+        }
+        if (marketVal !== "ALL") {
+          const rowMa = row.Market_Area_1_Dscr?.trim() || row.school_dist?.trim();
+          if (rowMa !== marketVal) return false;
+        }
+        if (yearVal !== "ALL") {
+          if (row.yr?.trim() !== yearVal) return false;
+        }
+        return true;
+      });
+
+      currentPage = 1;
+      sortData();
+      updateKPIs();
+      updateCharts();
+      renderTable();
+    }
+
+    // Sort Filtered Data
+    function sortData() {
+      const numericCols = new Set([
+        "yr", "bld_ar", "land_ar", "acreage", "land_val", "bld_val",
+        "assessed_val", "tot_appr_val", "tot_mkt_val", "prior_tot_appr_val", "prior_tot_mkt_val"
+      ]);
+
+      filteredData.sort((a, b) => {
+        let valA = a[sortColumn] ?? "";
+        let valB = b[sortColumn] ?? "";
+
+        if (numericCols.has(sortColumn)) {
+          valA = parseNum(valA);
+          valB = parseNum(valB);
+          return sortDirection === "asc" ? valA - valB : valB - valA;
+        } else {
+          valA = String(valA).toLowerCase();
+          valB = String(valB).toLowerCase();
+          if (valA < valB) return sortDirection === "asc" ? -1 : 1;
+          if (valA > valB) return sortDirection === "asc" ? 1 : -1;
+          return 0;
+        }
+      });
+    }
+
+    // Update KPI Cards
+    function updateKPIs() {
+      const count = filteredData.length;
+      let protestedCount = 0;
+      let present2024Count = 0;
+      let totalMkt = 0;
+      let totalAssessed = 0;
+      let totalSqFt = 0;
+      let sumChangeAmt = 0;
+      let sumPriorAppr = 0;
+
+      filteredData.forEach((r) => {
+        const isProtested = ["y", "yes", "true", "1"].includes(String(r.protested).trim().toLowerCase()) ||
+          (r.protest_status && !r.protest_status.toLowerCase().includes("not protested"));
+        if (isProtested) protestedCount++;
+
+        if (["y", "yes", "true", "1"].includes(String(r.Present_in_2024).trim().toLowerCase())) {
+          present2024Count++;
+        }
+
+        const mkt = parseNum(r.tot_mkt_val);
+        const appr = parseNum(r.tot_appr_val) || mkt;
+        const priorAppr = parseNum(r.prior_tot_appr_val) || parseNum(r.prior_tot_mkt_val);
+        const assessed = parseNum(r.assessed_val);
+        const sqFt = parseNum(r.bld_ar);
+
+        totalMkt += mkt;
+        totalAssessed += assessed;
+        totalSqFt += sqFt;
+
+        if (priorAppr > 0) {
+          sumChangeAmt += (appr - priorAppr);
+          sumPriorAppr += priorAppr;
+        }
+      });
+
+      const protestRate = count > 0 ? ((protestedCount / count) * 100).toFixed(1) : "0.0";
+      const avgChangeAmt = count > 0 ? sumChangeAmt / count : 0;
+      const avgChangePct = sumPriorAppr > 0 ? ((sumChangeAmt / sumPriorAppr) * 100).toFixed(2) : "0.00";
+      const avgPriceSqFt = totalSqFt > 0 ? totalMkt / totalSqFt : 0;
+
+      document.getElementById("kpiTotalProps").textContent = formatNumber(count);
+      document.getElementById("kpiPresent2024").textContent = `${formatNumber(present2024Count)} present in 2024`;
+
+      document.getElementById("kpiProtestRate").textContent = `${protestRate}%`;
+      document.getElementById("kpiProtestedCount").textContent = `(${formatNumber(protestedCount)} accts)`;
+
+      document.getElementById("kpiTotalMarket").textContent = formatCompactCurrency(totalMkt);
+      document.getElementById("kpiTotalAssessed").textContent = `Assessed: ${formatCompactCurrency(totalAssessed)}`;
+
+      const sign = avgChangeAmt >= 0 ? "+" : "-";
+      document.getElementById("kpiAvgChangeVal").textContent = `${sign}${formatCompactCurrency(Math.abs(avgChangeAmt))}`;
+      const pctEl = document.getElementById("kpiAvgChangePct");
+      pctEl.textContent = `${avgChangeAmt >= 0 ? "+" : ""}${avgChangePct}% vs. prior year`;
+      pctEl.className = `text-xs font-medium mt-1 ${avgChangeAmt >= 0 ? "text-emerald-600" : "text-rose-600"}`;
+
+      document.getElementById("kpiTotalSqFt").textContent = formatNumber(totalSqFt);
+      document.getElementById("kpiAvgPriceSqFt").textContent = `Avg ${formatCurrency(avgPriceSqFt)} / sq ft`;
+    }
+
+    // Update Chart.js Visualizations
+    function updateCharts() {
+      // 1. Grouped Bar Chart: Current vs Prior Market Value by Market Area (Top 8)
+      const marketMap = {};
+      filteredData.forEach((r) => {
+        const key = r.Market_Area_1_Dscr?.trim() || r.school_dist?.trim() || "Unspecified";
+        if (!marketMap[key]) marketMap[key] = { curr: 0, prior: 0 };
+        marketMap[key].curr += parseNum(r.tot_mkt_val);
+        marketMap[key].prior += parseNum(r.prior_tot_mkt_val);
+      });
+
+      const sortedMarkets = Object.entries(marketMap)
+        .sort((a, b) => b[1].curr - a[1].curr)
+        .slice(0, 8);
+
+      const barLabels = sortedMarkets.map(([k]) => k.length > 22 ? k.slice(0, 20) + "…" : k);
+      const currVals = sortedMarkets.map(([, v]) => v.curr);
+      const priorVals = sortedMarkets.map(([, v]) => v.prior);
+
+      if (marketChartInstance) marketChartInstance.destroy();
+      const ctxBar = document.getElementById("marketComparisonChart").getContext("2d");
+      marketChartInstance = new Chart(ctxBar, {
+        type: "bar",
+        data: {
+          labels: barLabels,
+          datasets: [
+            {
+              label: "Prior Market Value",
+              data: priorVals,
+              backgroundColor: "#94a3b8",
+              borderRadius: 6,
+              barPercentage: 0.75
+            },
+            {
+              label: "Current Market Value",
+              data: currVals,
+              backgroundColor: "#0f172a",
+              borderRadius: 6,
+              barPercentage: 0.75
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "top", labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.raw)}`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+            y: {
+              border: { display: false },
+              grid: { color: "#f1f5f9" },
+              ticks: {
+                font: { size: 10 },
+                callback: (val) => formatCompactCurrency(val)
+              }
+            }
+          }
+        }
+      });
+
+      // 2. Doughnut Chart: Breakdown by Protest Status
+      const statusCounts = {};
+      filteredData.forEach((r) => {
+        const st = r.protest_status?.trim() || (r.protested === "Y" ? "Protested" : "Not Protested");
+        statusCounts[st] = (statusCounts[st] || 0) + 1;
+      });
+
+      const statusLabels = Object.keys(statusCounts);
+      const statusData = Object.values(statusCounts);
+      const palette = ["#10b981", "#0f172a", "#3b82f6", "#f59e0b", "#64748b", "#8b5cf6", "#ec4899"];
+
+      if (protestChartInstance) protestChartInstance.destroy();
+      const ctxDoughnut = document.getElementById("protestDoughnutChart").getContext("2d");
+      protestChartInstance = new Chart(ctxDoughnut, {
+        type: "doughnut",
+        data: {
+          labels: statusLabels,
+          datasets: [{
+            data: statusData,
+            backgroundColor: statusLabels.map((_, idx) => palette[idx % palette.length]),
+            borderWidth: 2,
+            borderColor: "#ffffff"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "65%",
+          plugins: {
+            legend: {
+              position: "right",
+              labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      // 3. Scatter Chart: Assessed Value vs Building Area (bld_ar)
+      const protestedPoints = [];
+      const nonProtestedPoints = [];
+
+      filteredData.slice(0, 500).forEach((r) => {
+        const sqFt = parseNum(r.bld_ar);
+        const assessed = parseNum(r.assessed_val);
+        if (sqFt > 0 && assessed > 0) {
+          const point = { x: sqFt, y: assessed, acct: r.acct, addr: r.site_addr_1 };
+          const isProt = ["y", "yes", "true", "1"].includes(String(r.protested).trim().toLowerCase());
+          if (isProt) protestedPoints.push(point);
+          else nonProtestedPoints.push(point);
+        }
+      });
+
+      if (scatterChartInstance) scatterChartInstance.destroy();
+      const ctxScatter = document.getElementById("scatterValuationChart").getContext("2d");
+      scatterChartInstance = new Chart(ctxScatter, {
+        type: "scatter",
+        data: {
+          datasets: [
+            {
+              label: "Protested Properties",
+              data: protestedPoints,
+              backgroundColor: "rgba(16, 185, 129, 0.8)",
+              borderColor: "#059669",
+              pointRadius: 5,
+              pointHoverRadius: 7
+            },
+            {
+              label: "Non-Protested Properties",
+              data: nonProtestedPoints,
+              backgroundColor: "rgba(15, 23, 42, 0.65)",
+              borderColor: "#0f172a",
+              pointRadius: 5,
+              pointHoverRadius: 7
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "top", labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const pt = ctx.raw;
+                  return `${pt.addr || pt.acct}: ${formatNumber(pt.x)} sq ft | ${formatCurrency(pt.y)}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: { display: true, text: "Building Area (Sq Ft)", font: { size: 11, weight: "600" } },
+              grid: { color: "#f1f5f9" },
+              ticks: { font: { size: 10 }, callback: (val) => formatNumber(val) }
+            },
+            y: {
+              title: { display: true, text: "Assessed Value ($)", font: { size: 11, weight: "600" } },
+              grid: { color: "#f1f5f9" },
+              ticks: { font: { size: 10 }, callback: (val) => formatCompactCurrency(val) }
+            }
+          }
+        }
+      });
+    }
+
+    // Render Paginated Table
+    function renderTable() {
+      const tbody = document.getElementById("dataTableBody");
+      const total = filteredData.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const startIdx = (currentPage - 1) * pageSize;
+      const endIdx = Math.min(startIdx + pageSize, total);
+      const pageRows = filteredData.slice(startIdx, endIdx);
+
+      document.getElementById("tableShowingCount").textContent = total === 0 ? "0" : `${startIdx + 1}–${endIdx}`;
+      document.getElementById("tableTotalCount").textContent = formatNumber(total);
+      document.getElementById("pageIndicator").textContent = `Page ${currentPage} of ${totalPages}`;
+      document.getElementById("prevPageBtn").disabled = currentPage <= 1;
+      document.getElementById("nextPageBtn").disabled = currentPage >= totalPages;
+
+      if (pageRows.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="12" class="py-10 text-center text-slate-500 text-sm">
+              No property appraisal records match the active filter criteria.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = pageRows.map((row, idx) => {
+        const isProtested = ["y", "yes", "true", "1"].includes(String(row.protested).trim().toLowerCase());
+        const protestBadge = isProtested
+          ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Yes</span>`
+          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">No</span>`;
+
+        const in2024Badge = ["y", "yes", "true", "1"].includes(String(row.Present_in_2024).trim().toLowerCase())
+          ? `<span class="text-emerald-600 font-semibold">Yes</span>`
+          : `<span class="text-slate-400">No</span>`;
+
+        return `
+          <tr data-row-index="${startIdx + idx}" class="hover:bg-emerald-50/50 cursor-pointer transition">
+            <td class="py-3 px-4 font-mono text-xs font-medium text-slate-900 whitespace-nowrap">${row.acct || "—"}</td>
+            <td class="py-3 px-3 text-xs text-slate-600">${row.yr || "—"}</td>
+            <td class="py-3 px-4 text-xs font-medium text-slate-800 whitespace-nowrap">${row.site_addr_1 || "—"}</td>
+            <td class="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">${row.Market_Area_1_Dscr || "—"}</td>
+            <td class="py-3 px-3 text-xs text-slate-600">${row.school_dist || "—"}</td>
+            <td class="py-3 px-3 text-xs text-right font-mono text-slate-700">${formatNumber(row.bld_ar)}</td>
+            <td class="py-3 px-3 text-xs text-right font-mono text-slate-600">${formatCurrency(row.prior_tot_mkt_val)}</td>
+            <td class="py-3 px-3 text-xs text-right font-mono font-semibold text-slate-900">${formatCurrency(row.tot_mkt_val)}</td>
+            <td class="py-3 px-3 text-xs text-right font-mono text-slate-700">${formatCurrency(row.assessed_val)}</td>
+            <td class="py-3 px-3 text-center">${protestBadge}</td>
+            <td class="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">${row.protest_status || "—"}</td>
+            <td class="py-3 px-3 text-center text-xs">${in2024Badge}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Open Modal with all 81 Schema Fields
+    function openRowModal(record) {
+      currentModalRecord = record;
+      document.getElementById("modalTitle").textContent = `Account ${record.acct || "N/A"} — ${record.site_addr_1 || "Property Record"}`;
+      document.getElementById("modalSubtitle").textContent = `Owner: ${record.mailto || "N/A"} • Tax Year: ${record.yr || "N/A"} • All ${Object.keys(record).length} Schema Fields`;
+      document.getElementById("modalFieldSearch").value = "";
+      renderModalFields("");
+      document.getElementById("detailModal").classList.remove("hidden");
+    }
+
+    function renderModalFields(filterText) {
+      if (!currentModalRecord) return;
+      const grid = document.getElementById("modalFieldsGrid");
+      const q = filterText.trim().toLowerCase();
+
+      const entries = Object.entries(currentModalRecord).filter(([k, v]) => {
+        if (!q) return true;
+        return k.toLowerCase().includes(q) || String(v).toLowerCase().includes(q);
+      });
+
+      grid.innerHTML = entries.map(([key, val]) => `
+        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 flex flex-col justify-between">
+          <span class="font-mono text-[10px] font-semibold text-slate-500 uppercase tracking-wide">${key}</span>
+          <span class="text-xs font-medium text-slate-900 mt-1 break-words">${val !== "" ? val : '<span class="text-slate-400 italic">empty</span>'}</span>
+        </div>
+      `).join("");
+    }
+
+    // Handle CSV Upload via PapaParse
+    document.getElementById("csvFileInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results) => {
+          if (!results.data || results.data.length === 0) {
+            showToast(`"${file.name}" has 0 data rows (headers only). Keeping current dataset.`);
+            return;
+          }
+          document.getElementById("emptyFileBanner").classList.add("hidden");
+          loadDataset(results.data, file.name);
+          showToast(`Successfully loaded ${formatNumber(results.data.length)} records from ${file.name}`);
+        },
+        error: (err) => {
+          showToast(`Error parsing CSV: ${err.message}`);
+        }
+      });
+      e.target.value = "";
+    });
+
+    // Load Sample Data Button
+    document.getElementById("loadSampleBtn").addEventListener("click", () => {
+      loadDataset(generateSampleData(), "Sample Dataset");
+      showToast("Loaded 25 realistic Harris County (HCAD) property protest records.");
+    });
+
+    // Export Filtered CSV
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      if (filteredData.length === 0) {
+        showToast("No filtered records available to export.");
+        return;
+      }
+      const csv = Papa.unparse(filteredData);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", `filtered_protested_appraisal_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${formatNumber(filteredData.length)} filtered records to CSV.`);
+    });
+
+    // Filter & Pagination Event Listeners
+    document.getElementById("searchInput").addEventListener("input", applyFilters);
+    document.getElementById("protestStatusFilter").addEventListener("change", applyFilters);
+    document.getElementById("marketAreaFilter").addEventListener("change", applyFilters);
+    document.getElementById("yearFilter").addEventListener("change", applyFilters);
+
+    document.getElementById("resetFiltersBtn").addEventListener("click", () => {
+      document.getElementById("searchInput").value = "";
+      document.getElementById("protestStatusFilter").value = "ALL";
+      document.getElementById("marketAreaFilter").value = "ALL";
+      document.getElementById("yearFilter").value = "ALL";
+      applyFilters();
+      showToast("All filters reset.");
+    });
+
+    document.getElementById("pageSizeSelect").addEventListener("change", (e) => {
+      pageSize = parseInt(e.target.value, 10);
+      currentPage = 1;
+      renderTable();
+    });
+
+    document.getElementById("prevPageBtn").addEventListener("click", () => {
+      if (currentPage > 1) {
+        currentPage--;
+        renderTable();
+      }
+    });
+
+    document.getElementById("nextPageBtn").addEventListener("click", () => {
+      const totalPages = Math.ceil(filteredData.length / pageSize);
+      if (currentPage < totalPages) {
+        currentPage++;
+        renderTable();
+      }
+    });
+
+    // Table Sorting Headers
+    document.querySelectorAll("th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.getAttribute("data-sort");
+        if (sortColumn === col) {
+          sortDirection = sortDirection === "asc" ? "desc" : "asc";
+        } else {
+          sortColumn = col;
+          sortDirection = "desc";
+        }
+        sortData();
+        renderTable();
+      });
+    });
+
+    // Row Click -> Detail Modal
+    document.getElementById("dataTableBody").addEventListener("click", (e) => {
+      const tr = e.target.closest("tr[data-row-index]");
+      if (!tr) return;
+      const idx = parseInt(tr.getAttribute("data-row-index"), 10);
+      if (filteredData[idx]) openRowModal(filteredData[idx]);
+    });
+
+    // Modal Controls
+    document.getElementById("closeModalBtn").addEventListener("click", () => {
+      document.getElementById("detailModal").classList.add("hidden");
+    });
+    document.getElementById("closeModalFooterBtn").addEventListener("click", () => {
+      document.getElementById("detailModal").classList.add("hidden");
+    });
+    document.getElementById("detailModal").addEventListener("click", (e) => {
+      if (e.target.id === "detailModal") {
+        document.getElementById("detailModal").classList.add("hidden");
+      }
+    });
+    document.getElementById("modalFieldSearch").addEventListener("input", (e) => {
+      renderModalFields(e.target.value);
+    });
+
+    // Boot Application with Realistic Sample Data
+    window.addEventListener("DOMContentLoaded", () => {
+      loadDataset(generateSampleData(), "Sample Dataset");
+    });
+  </script>
+</body>
+</html>
